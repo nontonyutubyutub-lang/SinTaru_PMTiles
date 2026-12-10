@@ -7,6 +7,10 @@ import {
   PmtilesFeatureStub
 } from '../utils/pmtilesLayer';
 import {
+  getStrukturRuangLineStyle,
+  classifyStrukturPerkotaanPoint
+} from '../utils/strukturRuangStyle';
+import {
   AturanZonasiItem,
   PolaRuangClassifiedResult,
   aturanZonasi,
@@ -404,15 +408,19 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
   const desaLabelEntriesRef = useRef<Array<{ name: string; latlng: L.LatLng; area: number; marker: L.Marker }>>([]);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
 
-  // Pola Ruang (PMTiles) & Struktur Ruang Layer Refs
+  // Pola Ruang (PMTiles) & Struktur Ruang (PMTiles) Layer Refs
   const polaRuangPmtilesRef = useRef<PmtilesVectorLayerController | null>(null);
   const rdtrPwjKtaPmtilesRef = useRef<PmtilesVectorLayerController | null>(null);
   const rdtrYiaPmtilesRef = useRef<PmtilesVectorLayerController | null>(null);
+  const strukturRuangPmtilesRef = useRef<PmtilesVectorLayerController | null>(null);
+  const strukturPerkotaanPmtilesRef = useRef<PmtilesVectorLayerController | null>(null);
   const polaRuangLayerRef = useRef<L.GeoJSON | null>(null);
   const rdtrPwjKtaLayerRef = useRef<L.GeoJSON | null>(null);
   const rdtrYiaLayerRef = useRef<L.GeoJSON | null>(null);
   const strukturRuangLayerRef = useRef<L.GeoJSON | null>(null);
   const strukturPerkotaanLayerRef = useRef<L.GeoJSON | null>(null);
+  const strukturPerkotaanLoadingRef = useRef<boolean>(false);
+  const strukturRoadTooltipRef = useRef<L.Tooltip | null>(null);
 
   // UI State matching Modern GIS Portal Reference
   const [activeDrawer, setActiveDrawer] = useState<DrawerTab | null>(() =>
@@ -475,18 +483,30 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
   const [polaRuangCounts, setPolaRuangCounts] = useState<Record<string, number>>({});
   const polaRuangCountsLoadedRef = useRef<boolean>(false);
 
-  // Struktur Ruang Layer & 2 Sub-Layers State (lazy-loaded saat diaktifkan, nonaktif saat awal dibuka)
+  // Struktur Ruang Layer & 2 Sub-Layers State (dimuat dari .pmtiles via HTTP Range Request)
   const [showStrukturRuang, setShowStrukturRuang] = useState<boolean>(false);
   const [showStrukturTransportasi, setShowStrukturTransportasi] = useState<boolean>(false);
   const [showStrukturPerkotaan, setShowStrukturPerkotaan] = useState<boolean>(false);
   const [strukturRuangOpacity, setStrukturRuangOpacity] = useState<number>(0.9);
+  const showStrukturRuangRef = useRef<boolean>(false);
+  const showStrukturTransportasiRef = useRef<boolean>(false);
+  const strukturRuangOpacityRef = useRef<number>(0.9);
+  useEffect(() => {
+    showStrukturRuangRef.current = showStrukturRuang;
+  }, [showStrukturRuang]);
+  useEffect(() => {
+    showStrukturTransportasiRef.current = showStrukturTransportasi;
+  }, [showStrukturTransportasi]);
+  useEffect(() => {
+    strukturRuangOpacityRef.current = strukturRuangOpacity;
+  }, [strukturRuangOpacity]);
   const [isStrukturRuangLoaded, setIsStrukturRuangLoaded] = useState<boolean>(false);
   const [isStrukturRuangLoading, setIsStrukturRuangLoading] = useState<boolean>(false);
-  const [strukturRuangFileName, setStrukturRuangFileName] = useState<string>('struktur_ruang.json');
+  const [strukturRuangFileName, setStrukturRuangFileName] = useState<string>('struktur_ruang.pmtiles');
   const [strukturRuangTotalFeatures, setStrukturRuangTotalFeatures] = useState<number>(0);
   const [isStrukturPerkotaanLoaded, setIsStrukturPerkotaanLoaded] = useState<boolean>(false);
   const [isStrukturPerkotaanLoading, setIsStrukturPerkotaanLoading] = useState<boolean>(false);
-  const [strukturPerkotaanFileName, setStrukturPerkotaanFileName] = useState<string>('STRUKTUR_PERKOTAAN.json');
+  const [strukturPerkotaanFileName, setStrukturPerkotaanFileName] = useState<string>('STRUKTUR_PERKOTAAN.pmtiles');
   const [strukturPerkotaanTotalFeatures, setStrukturPerkotaanTotalFeatures] = useState<number>(0);
   const [strukturRuangSearch, setStrukturRuangSearch] = useState<string>('');
 
@@ -796,12 +816,50 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     }).addTo(map);
     tileLayerRef.current = tileLayer;
 
-    // Track Cursor Coordinates
+    // Track Cursor Coordinates & Hover Tooltip for Struktur Jaringan Transportasi (PMTiles)
     map.on('mousemove', (e: L.LeafletMouseEvent) => {
       setCursorCoords({
         lat: Number(e.latlng.lat.toFixed(5)),
         lng: Number(e.latlng.lng.toFixed(5)),
       });
+
+      const transportActive =
+        showStrukturRuangRef.current &&
+        showStrukturTransportasiRef.current &&
+        !strukturRuangLayerRef.current &&
+        Boolean(strukturRuangPmtilesRef.current);
+
+      if (transportActive && strukturRuangPmtilesRef.current) {
+        const hit = strukturRuangPmtilesRef.current.queryCachedAtLatLng(
+          e.latlng.lat,
+          e.latlng.lng,
+          map.getZoom(),
+          9
+        );
+        if (hit) {
+          const p = hit.properties || {};
+          const rawName = String(p.NAMOBJ || p.NAMA_ || p.REMARK || 'Sistem Jaringan Transportasi');
+          const html = `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; min-width: 175px; color: #0f172a; padding: 2px;">
+            <strong style="color: #0f172a; font-size: 12px; font-weight: 800; display: block; margin-bottom: 3px;">${escapeHtml(rawName)}</strong>
+            <div style="font-size: 10px; color: #475569; padding-top: 3px; border-top: 1px solid #f1f5f9; display: flex; align-items: center; gap: 4px;">
+              <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background-color: #6366f1;"></span>
+              <span style="font-weight: 600;">Sistem Jaringan Transportasi</span>
+            </div>
+          </div>`;
+          if (!strukturRoadTooltipRef.current) {
+            strukturRoadTooltipRef.current = L.tooltip({ sticky: true, direction: 'top', offset: [0, -6] });
+          }
+          strukturRoadTooltipRef.current.setLatLng(e.latlng).setContent(html);
+          if (!map.hasLayer(strukturRoadTooltipRef.current)) {
+            strukturRoadTooltipRef.current.addTo(map);
+          }
+          return;
+        }
+      }
+
+      if (strukturRoadTooltipRef.current && map.hasLayer(strukturRoadTooltipRef.current)) {
+        map.removeLayer(strukturRoadTooltipRef.current);
+      }
     });
 
     // Dedicated Panes for Vector Tiles & Overlays (z-order terjamin)
@@ -819,11 +877,16 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
 
     const strukturRuangPane = map.createPane('strukturRuangPane');
     strukturRuangPane.style.zIndex = '430';
+    strukturRuangPane.style.pointerEvents = 'none';
 
-    // Dedicated Pane for Village Name Halo Labels (above polygons, below markers/popups, click-through)
+    // Dedicated Pane for Village Name Halo Labels (above polygons/lines, below markers/popups, click-through)
     const desaLabelPane = map.createPane('desaLabelPane');
     desaLabelPane.style.zIndex = '460';
     desaLabelPane.style.pointerEvents = 'none';
+
+    // Dedicated Pane for Struktur Internal Perkotaan (PKL/PPK/PPL interactive triangle markers)
+    const strukturPerkotaanPane = map.createPane('strukturPerkotaanPane');
+    strukturPerkotaanPane.style.zIndex = '470';
 
     const desaLabelsGroup = L.layerGroup().addTo(map);
     desaLabelsLayerGroupRef.current = desaLabelsGroup;
@@ -1066,8 +1129,19 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       inspectionMarkerRef.current = null;
       measureLineRef.current = null;
       uploadedLayerRef.current = null;
+      strukturRoadTooltipRef.current = null;
+      strukturPerkotaanLoadingRef.current = false;
     };
   }, []);
+
+  const safeBringGeoJsonToFront = (layer: L.GeoJSON | null) => {
+    if (!layer) return;
+    layer.eachLayer((subLayer: any) => {
+      if (typeof subLayer.bringToFront === 'function') {
+        subLayer.bringToFront();
+      }
+    });
+  };
 
   // Update styles & visibility for Batas Administrasi Desa & Label Nama Desa
   useEffect(() => {
@@ -1097,19 +1171,16 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     syncDesaLabels(map);
 
     if (polaRuangLayerRef.current && map.hasLayer(polaRuangLayerRef.current)) {
-      polaRuangLayerRef.current.bringToFront();
+      safeBringGeoJsonToFront(polaRuangLayerRef.current);
     }
     if (rdtrPwjKtaLayerRef.current && map.hasLayer(rdtrPwjKtaLayerRef.current)) {
-      rdtrPwjKtaLayerRef.current.bringToFront();
+      safeBringGeoJsonToFront(rdtrPwjKtaLayerRef.current);
     }
     if (rdtrYiaLayerRef.current && map.hasLayer(rdtrYiaLayerRef.current)) {
-      rdtrYiaLayerRef.current.bringToFront();
+      safeBringGeoJsonToFront(rdtrYiaLayerRef.current);
     }
     if (strukturRuangLayerRef.current && map.hasLayer(strukturRuangLayerRef.current)) {
-      strukturRuangLayerRef.current.bringToFront();
-    }
-    if (strukturPerkotaanLayerRef.current && map.hasLayer(strukturPerkotaanLayerRef.current)) {
-      strukturPerkotaanLayerRef.current.bringToFront();
+      safeBringGeoJsonToFront(strukturRuangLayerRef.current);
     }
   }, [showAdministrasi, adminOpacity, showBatasDesa, showLabelDesa, isAdminLayersLoaded]);
 
@@ -1148,7 +1219,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
           }
           fallbackGeoJsonLayer.options.style = styleFn;
           fallbackGeoJsonLayer.setStyle(styleFn);
-          fallbackGeoJsonLayer.bringToFront();
+          safeBringGeoJsonToFront(fallbackGeoJsonLayer);
         }
       }
     };
@@ -1158,10 +1229,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     syncPmtilesSubLayer(rdtrYiaPmtilesRef.current, rdtrYiaLayerRef.current, showPolaRuang && showPolaRdtrYia);
 
     if (strukturRuangLayerRef.current && map.hasLayer(strukturRuangLayerRef.current)) {
-      strukturRuangLayerRef.current.bringToFront();
-    }
-    if (strukturPerkotaanLayerRef.current && map.hasLayer(strukturPerkotaanLayerRef.current)) {
-      strukturPerkotaanLayerRef.current.bringToFront();
+      safeBringGeoJsonToFront(strukturRuangLayerRef.current);
     }
   }, [
     showPolaRuang,
@@ -1175,35 +1243,68 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     isRdtrYiaLoaded
   ]);
 
-  // Struktur Ruang 2 Sub-Layers Visibility & Opacity Effect
+  // Struktur Ruang 2 Sub-Layers Visibility & Opacity Effect (PMTiles & Point Markers)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!isMapAlive(map)) return;
 
-    const syncStrukturSubLayer = (layer: L.GeoJSON | null, visible: boolean) => {
-      if (!layer) return;
-      if (!visible) {
-        if (map.hasLayer(layer)) {
-          map.removeLayer(layer);
+    const transportVisible = showStrukturRuang && showStrukturTransportasi;
+    const perkotaanVisible = showStrukturRuang && showStrukturPerkotaan;
+    const styleFn = (feature: PmtilesFeatureStub | any) =>
+      getStrukturRuangLineStyle(feature, strukturRuangOpacity);
+
+    const transportController = strukturRuangPmtilesRef.current;
+    const transportFallback = strukturRuangLayerRef.current;
+
+    if (transportFallback) {
+      if (!transportVisible) {
+        if (map.hasLayer(transportFallback)) {
+          map.removeLayer(transportFallback);
         }
       } else {
-        if (!map.hasLayer(layer)) {
-          layer.addTo(map);
+        if (!map.hasLayer(transportFallback)) {
+          transportFallback.addTo(map);
         }
-        const styleFn = (feature: any) => getStrukturRuangFeatureStyle(feature);
-        layer.options.style = styleFn;
-        layer.setStyle(styleFn);
-        layer.eachLayer((subLayer: any) => {
+        transportFallback.options.style = styleFn;
+        transportFallback.setStyle(styleFn);
+        safeBringGeoJsonToFront(transportFallback);
+      }
+      if (transportController && map.hasLayer(transportController.layer)) {
+        map.removeLayer(transportController.layer);
+      }
+    } else if (transportController) {
+      if (!transportVisible) {
+        if (map.hasLayer(transportController.layer)) {
+          map.removeLayer(transportController.layer);
+        }
+        if (strukturRoadTooltipRef.current && map.hasLayer(strukturRoadTooltipRef.current)) {
+          map.removeLayer(strukturRoadTooltipRef.current);
+        }
+      } else {
+        transportController.setStyle(styleFn);
+        if (!map.hasLayer(transportController.layer)) {
+          transportController.layer.addTo(map);
+        }
+      }
+    }
+
+    const perkotaanLayer = strukturPerkotaanLayerRef.current;
+    if (perkotaanLayer) {
+      if (!perkotaanVisible) {
+        if (map.hasLayer(perkotaanLayer)) {
+          map.removeLayer(perkotaanLayer);
+        }
+      } else {
+        if (!map.hasLayer(perkotaanLayer)) {
+          perkotaanLayer.addTo(map);
+        }
+        perkotaanLayer.eachLayer((subLayer: any) => {
           if (typeof subLayer.setOpacity === 'function') {
             subLayer.setOpacity(strukturRuangOpacity);
           }
         });
-        layer.bringToFront();
       }
-    };
-
-    syncStrukturSubLayer(strukturRuangLayerRef.current, showStrukturRuang && showStrukturTransportasi);
-    syncStrukturSubLayer(strukturPerkotaanLayerRef.current, showStrukturRuang && showStrukturPerkotaan);
+    }
   }, [
     showStrukturRuang,
     showStrukturTransportasi,
@@ -1258,104 +1359,25 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
   };
 
   // Helper for Struktur Ruang Features Style matching RTRW Standard (Sistem Jaringan Transportasi)
-  const getStrukturRuangFeatureStyle = (feature: any) => {
-    const cat = feature?.properties?._srCategory || '';
-    const name = (feature?.properties?.NAMOBJ || feature?.properties?.NAMA_ || feature?.properties?.REMARK || '').toLowerCase();
-    const op = strukturRuangOpacity;
-
-    // 1. Transportasi Darat (9 kelas Sistem Jaringan Transportasi + fallback)
-    if (name.includes('arteri') || name.includes('jkp-1') || name.includes('lintas')) {
-      return { color: '#dc2626', weight: 4, opacity: op }; // Jalan Arteri Primer: Garis tebal Merah
-    }
-    if (name.includes('kolektor primer') || name.includes('jkp-2')) {
-      return { color: '#ea580c', weight: 3.2, opacity: op }; // Jalan Kolektor Primer: Garis tebal Oranye
-    }
-    if (name.includes('kolektor sekunder')) {
-      return { color: '#f59e0b', weight: 2.5, opacity: op }; // Jalan Kolektor Sekunder: Garis Amber
-    }
-    if (name.includes('kolektor')) {
-      return { color: '#ea580c', weight: 3, opacity: op };
-    }
-    if (name.includes('strategis')) {
-      return { color: '#16a34a', weight: 2.5, dashArray: '6, 4', opacity: op }; // Jalan Strategis: Garis putus-putus Hijau
-    }
-    if (name.includes('kereta') || name.includes('ka ') || name.includes('rel')) {
-      return { color: '#0f172a', weight: 2.8, dashArray: '8, 4', opacity: op }; // Jaringan Jalur Kereta Api Antarkota: Putus-putus Hitam
-    }
-    if (name.includes('lokal primer')) {
-      return { color: '#eab308', weight: 2, opacity: op }; // Jalan Lokal Primer: Kuning Emas
-    }
-    if (name.includes('lokal sekunder') || name.includes('lokal')) {
-      return { color: '#ca8a04', weight: 1.5, opacity: op }; // Jalan Lokal Sekunder: Kuning Kecokelatan
-    }
-    if (name.includes('lingkungan')) {
-      return { color: '#64748b', weight: 1.2, opacity: Math.max(0.25, op * 0.85) }; // Jalan Lingkungan Sekunder: Abu-abu Slate
-    }
-    if (name.includes('khusus')) {
-      return { color: '#7c3aed', weight: 2.2, dashArray: '4, 3', opacity: op }; // Jalan Khusus: Putus-putus Ungu
-    }
-    if (name.includes('sekunder')) {
-      return { color: '#facc15', weight: 1.6, opacity: op };
-    }
-
-    // 2. Transportasi Laut
-    if (name.includes('pelayaran') || name.includes('alur')) {
-      return { color: '#2563eb', weight: 2.2, dashArray: '6, 4', opacity: 0.95 }; // Alur Pelayaran: Putus-putus Biru
-    }
-
-    // 3. Jaringan Energi
-    if (name.includes('sutt') || name.includes('sutet') || name.includes('tegangan tinggi') || name.includes('tegangan ekstra')) {
-      return { color: '#dc2626', weight: 2.5, opacity: 0.95 }; // SUTT: Garis lurus panjang Merah
-    }
-    if (name.includes('sutm') || name.includes('tegangan menengah')) {
-      return { color: '#2563eb', weight: 2, opacity: 0.95 }; // SUTM: Garis lurus panjang Biru
-    }
-
-    // 4. Telekomunikasi
-    if (cat === 'telekomunikasi' || name.includes('telekomunikasi') || name.includes('serat optik') || name.includes('fiber')) {
-      return { color: '#16a34a', weight: 2, dashArray: '5, 3', opacity: 0.95 }; // Serat Optik: Putus-putus Hijau
-    }
-
-    // 5. Sumber Daya Air
-    if (name.includes('irigasi primer') || name.includes('primer')) {
-      return { color: '#0284c7', weight: 3.5, opacity: 0.95 }; // Irigasi Primer: Garis biru tebal
-    }
-    if (name.includes('irigasi sekunder') || name.includes('sekunder') || name.includes('tanggul')) {
-      return { color: '#38bdf8', weight: 2, opacity: 0.9 }; // Irigasi Sekunder: Garis biru tipis
-    }
-    if (name.includes('air baku') || name.includes('spam') || name.includes('bersih')) {
-      return { color: '#0ea5e9', weight: 2.2, dashArray: '6, 3', opacity: 0.9 }; // Air Baku SPAM: Putus-putus Biru
-    }
-    if (cat === 'sumber_daya_air') {
-      return { color: '#0284c7', weight: 2.5, opacity: 0.9 };
-    }
-
-    // 6. Prasarana Lainnya
-    if (name.includes('evakuasi') || name.includes('bencana')) {
-      return { color: '#f97316', weight: 2.5, dashArray: '6, 3', opacity: 0.95 }; // Jalur Evakuasi Bencana: Putus-putus Oranye/Merah
-    }
-
-    return { color: '#64748b', weight: 1.8, opacity: 0.85 };
-  };
+  const getStrukturRuangFeatureStyle = (feature: any) =>
+    getStrukturRuangLineStyle(feature, strukturRuangOpacity);
 
   // Helper to create point marker icon for Struktur Ruang
   const getStrukturRuangPointMarker = (feature: any, latlng: L.LatLng) => {
-    const cat = feature?.properties?._srCategory || '';
-    const rawName = feature?.properties?.NAMOBJ || feature?.properties?.NAMA_ || feature?.properties?.REMARK || '';
+    const cat = String(feature?.properties?._srCategory || '');
+    const classified = classifyStrukturPerkotaanPoint(feature);
+    const rawName = String(
+      feature?.properties?.NAMOBJ ||
+        feature?.properties?.NAMA_ ||
+        feature?.properties?.REMARK ||
+        ''
+    );
+    const ket = String(feature?.properties?.KETOBJ || feature?.properties?.KETERANGAN || '');
     const name = rawName.toLowerCase();
-    const ket = feature?.properties?.KETOBJ || feature?.properties?.KETERANGAN || '';
 
     // 1. Sistem Perkotaan (Pusat Pelayanan) - Simbol Segitiga Berwarna-warni
-    if (cat === 'pusat_permukiman' || name.includes('pkl') || name.includes('ppk') || name.includes('ppl')) {
-      const isPkl = name.includes('pkl') || name.includes('kegiatan lokal');
-      const isPpk = name.includes('ppk') || name.includes('pelayanan kawasan');
-      const color = isPkl ? '#EF4444' : isPpk ? '#3B82F6' : '#10B981';
-      const label = isPkl ? 'PKL' : isPpk ? 'PPK' : 'PPL';
-      const tooltipTitle = isPkl
-        ? 'Pusat Kegiatan Lokal (PKL)'
-        : isPpk
-        ? 'Pusat Pelayanan Kawasan (PPK)'
-        : 'Pusat Pelayanan Lingkungan (PPL)';
+    if (classified.kind === 'pusat_permukiman') {
+      const { color, label, tooltipTitle } = classified;
 
       const triangleIcon = L.divIcon({
         className: 'sr-triangle-marker',
@@ -1369,9 +1391,9 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         iconAnchor: [13, 19]
       });
 
-      return L.marker(latlng, { icon: triangleIcon }).bindTooltip(
+      return L.marker(latlng, { icon: triangleIcon, pane: 'strukturPerkotaanPane' }).bindTooltip(
         `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; color: #0f172a; padding: 2px;">
-          <strong style="color: ${color}; font-size: 12px; font-weight: 800; display: block;">${tooltipTitle}</strong>
+          <strong style="color: ${color}; font-size: 12px; font-weight: 800; display: block;">${escapeHtml(tooltipTitle)}</strong>
         </div>`,
         { sticky: true }
       );
@@ -1758,6 +1780,46 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         console.warn('PMTiles RDTR Perbatasan Sekitar YIA belum termuat:', err);
       });
 
+    const strukturLineController = new PmtilesVectorLayerController(
+      '/struktur_ruang.pmtiles',
+      (feature: PmtilesFeatureStub) =>
+        getStrukturRuangLineStyle(feature, strukturRuangOpacityRef.current),
+      { pane: 'strukturRuangPane', zIndex: 430 }
+    );
+    strukturRuangPmtilesRef.current = strukturLineController;
+
+    strukturLineController
+      .init()
+      .then((info) => {
+        if (!isActive) return;
+        setStrukturRuangTotalFeatures(info.totalFeatures || 2731);
+        setIsStrukturRuangLoaded(true);
+        setStrukturRuangFileName('struktur_ruang.pmtiles');
+      })
+      .catch((err) => {
+        if (!isActive) return;
+        console.warn('PMTiles Struktur Jaringan Transportasi belum termuat:', err);
+      });
+
+    const strukturPerkotaanController = new PmtilesVectorLayerController(
+      '/STRUKTUR_PERKOTAAN.pmtiles',
+      () => ({ color: '#4f46e5', weight: 2, opacity: strukturRuangOpacityRef.current }),
+      { pane: 'strukturPerkotaanPane', zIndex: 470 }
+    );
+    strukturPerkotaanPmtilesRef.current = strukturPerkotaanController;
+
+    strukturPerkotaanController
+      .init()
+      .then((info) => {
+        if (!isActive) return;
+        setStrukturPerkotaanTotalFeatures(info.totalFeatures || 16);
+        setStrukturPerkotaanFileName('STRUKTUR_PERKOTAAN.pmtiles');
+      })
+      .catch((err) => {
+        if (!isActive) return;
+        console.warn('PMTiles Struktur Internal Perkotaan belum termuat:', err);
+      });
+
     fetch('/assets/aistudio/Ketentuan_Pemanfaatan_RTRW_0c266888.csv', { signal: abortController.signal })
       .then((res) => (res.ok ? res.text() : ''))
       .then((csvText) => {
@@ -1806,9 +1868,13 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       rtrwController.destroy();
       rdtrPwjController.destroy();
       rdtrYiaController.destroy();
+      strukturLineController.destroy();
+      strukturPerkotaanController.destroy();
       polaRuangPmtilesRef.current = null;
       rdtrPwjKtaPmtilesRef.current = null;
       rdtrYiaPmtilesRef.current = null;
+      strukturRuangPmtilesRef.current = null;
+      strukturPerkotaanPmtilesRef.current = null;
       polaRuangLayerRef.current = null;
       rdtrPwjKtaLayerRef.current = null;
       rdtrYiaLayerRef.current = null;
@@ -1839,105 +1905,26 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       });
   }, [showPolaRuang, showPolaRtrw, activeDrawer, activeLegendSubtab, isPolaRuangLoaded]);
 
-  // Lazy-load Struktur Ruang Jaringan Transportasi hanya saat sub-layer diaktifkan
-  useEffect(() => {
-    if (!showStrukturRuang || !showStrukturTransportasi) return;
-    if (isStrukturRuangLoaded || isStrukturRuangLoading || strukturRuangLayerRef.current) return;
-
-    let isActive = true;
-    const abortController = new AbortController();
-    setIsStrukturRuangLoading(true);
-
-    fetch('/struktur_ruang.json', { signal: abortController.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data || !isActive) return;
-        const validFeatures = (data.features || []).filter(
-          (f: any) => f && f.geometry && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length > 0
-        );
-        if (validFeatures.length === 0) return;
-
-        const cleanData = { ...data, features: validFeatures };
-        const layer = L.geoJSON(cleanData, {
-          pane: 'strukturRuangPane',
-          style: (feature) => getStrukturRuangFeatureStyle(feature),
-          pointToLayer: (feature, latlng) => getStrukturRuangPointMarker(feature, latlng),
-          onEachFeature: (feature, l) => {
-            const p = feature?.properties || {};
-            const name = p.NAMOBJ || p.NAMA_ || p.REMARK || 'Sistem Jaringan Transportasi';
-            const cat = p._srCategory
-              ? String(p._srCategory).replace(/_/g, ' ')
-              : 'Sistem Jaringan Transportasi';
-            l.bindTooltip(
-              `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; min-width: 175px; color: #0f172a; padding: 2px;">
-                <strong style="color: #0f172a; font-size: 12px; font-weight: 800; display: block; margin-bottom: 3px;">${name}</strong>
-                <div style="font-size: 10px; color: #475569; padding-top: 3px; border-top: 1px solid #f1f5f9; display: flex; align-items: center; gap: 4px;">
-                  <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background-color: #6366f1;"></span>
-                  <span style="font-weight: 600; text-transform: capitalize;">${cat}</span>
-                </div>
-              </div>`,
-              { sticky: true }
-            );
-          }
-        });
-        if (!isActive) return;
-        strukturRuangLayerRef.current = layer;
-        setStrukturRuangTotalFeatures(validFeatures.length);
-        setIsStrukturRuangLoaded(true);
-        setStrukturRuangFileName('struktur_ruang.json');
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        console.warn('Struktur Ruang belum termuat:', err);
-      })
-      .finally(() => {
-        if (isActive) setIsStrukturRuangLoading(false);
-      });
-
-    return () => {
-      isActive = false;
-      abortController.abort();
-    };
-  }, [showStrukturRuang, showStrukturTransportasi, isStrukturRuangLoaded, isStrukturRuangLoading]);
-
-  // Lazy-load Struktur Internal Perkotaan hanya saat sub-layer diaktifkan
+  // Muat titik Struktur Internal Perkotaan dari /STRUKTUR_PERKOTAAN.pmtiles saat sub-layer diaktifkan
   useEffect(() => {
     if (!showStrukturRuang || !showStrukturPerkotaan) return;
-    if (isStrukturPerkotaanLoaded || isStrukturPerkotaanLoading || strukturPerkotaanLayerRef.current) return;
+    if (isStrukturPerkotaanLoaded || strukturPerkotaanLoadingRef.current || strukturPerkotaanLayerRef.current) {
+      return;
+    }
+
+    const controller = strukturPerkotaanPmtilesRef.current;
+    if (!controller) return;
 
     let isActive = true;
-    const abortController = new AbortController();
+    strukturPerkotaanLoadingRef.current = true;
     setIsStrukturPerkotaanLoading(true);
 
-    fetch('/STRUKTUR_PERKOTAAN.json', { signal: abortController.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data || !isActive) return;
-        const validFeatures = (data.features || [])
-          .filter(
-            (f: any) =>
-              f &&
-              f.geometry &&
-              Array.isArray(f.geometry.coordinates) &&
-              f.geometry.coordinates.length >= 2
-          )
-          .map((f: any) => {
-            if (f.geometry.type === 'Point') {
-              return {
-                ...f,
-                geometry: {
-                  ...f.geometry,
-                  coordinates: [Number(f.geometry.coordinates[0]), Number(f.geometry.coordinates[1])]
-                }
-              };
-            }
-            return f;
-          });
-        if (validFeatures.length === 0) return;
-
-        const cleanData = { ...data, features: validFeatures };
-        const layer = L.geoJSON(cleanData, {
-          pane: 'strukturRuangPane',
+    controller
+      .extractPointFeatures(12)
+      .then((pointCollection) => {
+        if (!isActive || !pointCollection.features.length) return;
+        const layer = L.geoJSON(pointCollection as any, {
+          pane: 'strukturPerkotaanPane',
           style: (feature) => getStrukturRuangFeatureStyle(feature),
           pointToLayer: (feature, latlng) => getStrukturRuangPointMarker(feature, latlng),
           onEachFeature: (feature, l) => {
@@ -1946,7 +1933,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
             const name = p.NAMOBJ || p.NAMA_ || p.REMARK || 'Struktur Internal Perkotaan';
             l.bindTooltip(
               `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; min-width: 175px; color: #0f172a; padding: 2px;">
-                <strong style="color: #0f172a; font-size: 12px; font-weight: 800; display: block; margin-bottom: 3px;">${name}</strong>
+                <strong style="color: #0f172a; font-size: 12px; font-weight: 800; display: block; margin-bottom: 3px;">${escapeHtml(String(name))}</strong>
                 <div style="font-size: 10px; color: #475569; padding-top: 3px; border-top: 1px solid #f1f5f9;">
                   Struktur Internal Perkotaan
                 </div>
@@ -1957,23 +1944,24 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         });
         if (!isActive) return;
         strukturPerkotaanLayerRef.current = layer;
-        setStrukturPerkotaanTotalFeatures(validFeatures.length);
+        setStrukturPerkotaanTotalFeatures(pointCollection.features.length);
         setIsStrukturPerkotaanLoaded(true);
-        setStrukturPerkotaanFileName('STRUKTUR_PERKOTAAN.json');
+        setStrukturPerkotaanFileName('STRUKTUR_PERKOTAAN.pmtiles');
       })
       .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        console.warn('Struktur Internal Perkotaan belum termuat:', err);
+        if (!isActive) return;
+        console.warn('Struktur Internal Perkotaan PMTiles belum termuat:', err);
       })
       .finally(() => {
+        strukturPerkotaanLoadingRef.current = false;
         if (isActive) setIsStrukturPerkotaanLoading(false);
       });
 
     return () => {
       isActive = false;
-      abortController.abort();
+      strukturPerkotaanLoadingRef.current = false;
     };
-  }, [showStrukturRuang, showStrukturPerkotaan, isStrukturPerkotaanLoaded, isStrukturPerkotaanLoading]);
+  }, [showStrukturRuang, showStrukturPerkotaan, isStrukturPerkotaanLoaded]);
 
   // Direct File Upload for Pola Ruang Sub-Layers JSON
   const handleUploadPolaSubLayerFile = (
@@ -2047,10 +2035,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         }
 
         if (strukturRuangLayerRef.current && currentMap.hasLayer(strukturRuangLayerRef.current)) {
-          strukturRuangLayerRef.current.bringToFront();
-        }
-        if (strukturPerkotaanLayerRef.current && currentMap.hasLayer(strukturPerkotaanLayerRef.current)) {
-          strukturPerkotaanLayerRef.current.bringToFront();
+          safeBringGeoJsonToFront(strukturRuangLayerRef.current);
         }
         setShowPolaRuang(true);
         setUploadError(null);
