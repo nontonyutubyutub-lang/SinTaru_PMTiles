@@ -3,6 +3,10 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { soundEffects } from '../utils/audio';
 import {
+  PmtilesVectorLayerController,
+  PmtilesFeatureStub
+} from '../utils/pmtilesLayer';
+import {
   AturanZonasiItem,
   PolaRuangClassifiedResult,
   aturanZonasi,
@@ -400,7 +404,10 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
   const desaLabelEntriesRef = useRef<Array<{ name: string; latlng: L.LatLng; area: number; marker: L.Marker }>>([]);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
 
-  // Pola Ruang & Struktur Ruang Layer Refs
+  // Pola Ruang (PMTiles) & Struktur Ruang Layer Refs
+  const polaRuangPmtilesRef = useRef<PmtilesVectorLayerController | null>(null);
+  const rdtrPwjKtaPmtilesRef = useRef<PmtilesVectorLayerController | null>(null);
+  const rdtrYiaPmtilesRef = useRef<PmtilesVectorLayerController | null>(null);
   const polaRuangLayerRef = useRef<L.GeoJSON | null>(null);
   const rdtrPwjKtaLayerRef = useRef<L.GeoJSON | null>(null);
   const rdtrYiaLayerRef = useRef<L.GeoJSON | null>(null);
@@ -430,34 +437,55 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     showLabelDesaRef.current = showLabelDesa;
   }, [showLabelDesa]);
 
-  // Pola Ruang Layer & 3 Sub-Layers State (nonaktif saat awal dibuka, hanya Layer Administrasi yang menyala)
+  // Pola Ruang Layer & 3 Sub-Layers State (dimuat dari .pmtiles via HTTP Range Request)
   const [showPolaRuang, setShowPolaRuang] = useState<boolean>(false);
   const [showPolaRtrw, setShowPolaRtrw] = useState<boolean>(false);
   const [showPolaRdtrPwjKta, setShowPolaRdtrPwjKta] = useState<boolean>(false);
   const [showPolaRdtrYia, setShowPolaRdtrYia] = useState<boolean>(false);
+  const showPolaRuangRef = useRef<boolean>(false);
+  const showPolaRtrwRef = useRef<boolean>(false);
+  const showPolaRdtrPwjKtaRef = useRef<boolean>(false);
+  const showPolaRdtrYiaRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    showPolaRuangRef.current = showPolaRuang;
+  }, [showPolaRuang]);
+  useEffect(() => {
+    showPolaRtrwRef.current = showPolaRtrw;
+  }, [showPolaRtrw]);
+  useEffect(() => {
+    showPolaRdtrPwjKtaRef.current = showPolaRdtrPwjKta;
+  }, [showPolaRdtrPwjKta]);
+  useEffect(() => {
+    showPolaRdtrYiaRef.current = showPolaRdtrYia;
+  }, [showPolaRdtrYia]);
+
   const [polaRuangOpacity, setPolaRuangOpacity] = useState<number>(0.75);
   const [isPolaRuangLoaded, setIsPolaRuangLoaded] = useState<boolean>(false);
-  const [polaRuangFileName, setPolaRuangFileName] = useState<string>('pola_ruang.json');
+  const [polaRuangFileName, setPolaRuangFileName] = useState<string>('Pola_Ruang_Purworejo_WGS84 (erase).pmtiles');
   const [polaRuangTotalFeatures, setPolaRuangTotalFeatures] = useState<number>(0);
   const [isRdtrPwjKtaLoaded, setIsRdtrPwjKtaLoaded] = useState<boolean>(false);
-  const [rdtrPwjKtaFileName, setRdtrPwjKtaFileName] = useState<string>('RDTR_PWJ-KTA.json');
+  const [rdtrPwjKtaFileName, setRdtrPwjKtaFileName] = useState<string>('RDTR_PWJ-KTA.pmtiles');
   const [rdtrPwjKtaTotalFeatures, setRdtrPwjKtaTotalFeatures] = useState<number>(0);
   const [isRdtrYiaLoaded, setIsRdtrYiaLoaded] = useState<boolean>(false);
-  const [rdtrYiaFileName, setRdtrYiaFileName] = useState<string>('RDTR_Border.json');
+  const [rdtrYiaFileName, setRdtrYiaFileName] = useState<string>('RDTR_Border.pmtiles');
   const [rdtrYiaTotalFeatures, setRdtrYiaTotalFeatures] = useState<number>(0);
   const [polaRuangSearch, setPolaRuangSearch] = useState<string>('');
   const [selectedPolaCodeFilter, setSelectedPolaCodeFilter] = useState<string | null>(null);
   const [polaRuangCounts, setPolaRuangCounts] = useState<Record<string, number>>({});
+  const polaRuangCountsLoadedRef = useRef<boolean>(false);
 
-  // Struktur Ruang Layer & 2 Sub-Layers State (auto-loaded from /struktur_ruang.json & /STRUKTUR_PERKOTAAN.json, nonaktif saat awal dibuka)
+  // Struktur Ruang Layer & 2 Sub-Layers State (lazy-loaded saat diaktifkan, nonaktif saat awal dibuka)
   const [showStrukturRuang, setShowStrukturRuang] = useState<boolean>(false);
   const [showStrukturTransportasi, setShowStrukturTransportasi] = useState<boolean>(false);
   const [showStrukturPerkotaan, setShowStrukturPerkotaan] = useState<boolean>(false);
   const [strukturRuangOpacity, setStrukturRuangOpacity] = useState<number>(0.9);
   const [isStrukturRuangLoaded, setIsStrukturRuangLoaded] = useState<boolean>(false);
+  const [isStrukturRuangLoading, setIsStrukturRuangLoading] = useState<boolean>(false);
   const [strukturRuangFileName, setStrukturRuangFileName] = useState<string>('struktur_ruang.json');
   const [strukturRuangTotalFeatures, setStrukturRuangTotalFeatures] = useState<number>(0);
   const [isStrukturPerkotaanLoaded, setIsStrukturPerkotaanLoaded] = useState<boolean>(false);
+  const [isStrukturPerkotaanLoading, setIsStrukturPerkotaanLoading] = useState<boolean>(false);
   const [strukturPerkotaanFileName, setStrukturPerkotaanFileName] = useState<string>('STRUKTUR_PERKOTAAN.json');
   const [strukturPerkotaanTotalFeatures, setStrukturPerkotaanTotalFeatures] = useState<number>(0);
   const [strukturRuangSearch, setStrukturRuangSearch] = useState<string>('');
@@ -757,7 +785,8 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       center: initialCenter,
       zoom: initialZoom,
       zoomControl: false,
-      attributionControl: false
+      attributionControl: false,
+      preferCanvas: true
     });
     mapInstanceRef.current = map;
 
@@ -774,6 +803,22 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         lng: Number(e.latlng.lng.toFixed(5)),
       });
     });
+
+    // Dedicated Panes for Vector Tiles & Overlays (z-order terjamin)
+    const polaRtrwPane = map.createPane('polaRtrwPane');
+    polaRtrwPane.style.zIndex = '410';
+    polaRtrwPane.style.pointerEvents = 'none';
+
+    const polaRdtrPwjPane = map.createPane('polaRdtrPwjPane');
+    polaRdtrPwjPane.style.zIndex = '412';
+    polaRdtrPwjPane.style.pointerEvents = 'none';
+
+    const polaRdtrYiaPane = map.createPane('polaRdtrYiaPane');
+    polaRdtrYiaPane.style.zIndex = '414';
+    polaRdtrYiaPane.style.pointerEvents = 'none';
+
+    const strukturRuangPane = map.createPane('strukturRuangPane');
+    strukturRuangPane.style.zIndex = '430';
 
     // Dedicated Pane for Village Name Halo Labels (above polygons, below markers/popups, click-through)
     const desaLabelPane = map.createPane('desaLabelPane');
@@ -805,7 +850,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         console.warn('Masking Purworejo belum termuat:', err);
       });
 
-    // Load Batas Administrasi Desa langsung dari GitHub
+    // Load Batas Administrasi Desa (/Adm_Desa_AR.json lokal, fallback GitHub bila gagal)
     const ADMIN_DESA_GITHUB_URL =
       'https://raw.githubusercontent.com/rdtrprojo123-glitch/SinTaru_Studio2/main/public/Adm_Desa_AR.json';
 
@@ -814,8 +859,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         try {
           const res = await fetch(url, { signal: abortController.signal });
           if (!res.ok) return null;
-          const text = await res.text();
-          const parsed = JSON.parse(text);
+          const parsed = await res.json();
           return parsed && Array.isArray(parsed.features) && parsed.features.length > 0 ? parsed : null;
         } catch (err: any) {
           if (err?.name === 'AbortError') throw err;
@@ -873,34 +917,52 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
             <div style="font-size: 10.5px; color: #475569; margin-top: 1px;">Kec. ${escapeHtml(kecName)}</div>
           </div>`;
 
+          const showDesaSelection = (clickLatLng?: L.LatLng) => {
+            const target = layer as L.Path;
+            clearSelectedDesaHighlight();
+            target.setStyle({
+              weight: 2.4,
+              color: '#fde047',
+              dashArray: '5, 5',
+              fillOpacity: 0.16
+            });
+            selectedDesaLayerRef.current = target;
+
+            const targetLatLng = clickLatLng || (layer as L.Polygon).getBounds().getCenter();
+            setSelectedKecamatanName(kecName);
+            setSelectedItr(null);
+            setActiveDrawer(null);
+            if (inspectionMarkerRef.current) {
+              map.removeLayer(inspectionMarkerRef.current);
+              inspectionMarkerRef.current = null;
+            }
+            L.popup({ closeButton: true, autoPan: true })
+              .setLatLng(targetLatLng)
+              .setContent(desaPopupHtml)
+              .openOn(map);
+          };
+
           layer.on({
             click: (e) => {
               if (!isMapAlive(map)) return;
               L.DomEvent.stopPropagation(e);
               soundEffects.playClick();
 
-              const target = e.target as L.Path;
-              clearSelectedDesaHighlight();
-              target.setStyle({
-                weight: 2.4,
-                color: '#fde047',
-                dashArray: '5, 5',
-                fillOpacity: 0.16
-              });
-              selectedDesaLayerRef.current = target;
+              const hasActivePola =
+                showPolaRuangRef.current &&
+                (showPolaRdtrYiaRef.current || showPolaRdtrPwjKtaRef.current || showPolaRtrwRef.current);
 
-              const targetLatLng = e.latlng || (layer as L.Polygon).getBounds().getCenter();
-              setSelectedKecamatanName(kecName);
-              setSelectedItr(null);
-              setActiveDrawer(null);
-              if (inspectionMarkerRef.current) {
-                map.removeLayer(inspectionMarkerRef.current);
-                inspectionMarkerRef.current = null;
+              if (hasActivePola) {
+                inspectPolaRuangAtLatLng(e.latlng).then((matched) => {
+                  if (!isActive || !isMapAlive(map)) return;
+                  if (!matched) {
+                    showDesaSelection(e.latlng);
+                  }
+                });
+                return;
               }
-              L.popup({ closeButton: true, autoPan: true })
-                .setLatLng(targetLatLng)
-                .setContent(desaPopupHtml)
-                .openOn(map);
+
+              showDesaSelection(e.latlng);
             }
           });
         }
@@ -941,8 +1003,24 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       clearSelectedDesaHighlight();
     });
 
-    // Map Click: Deselect inspection & desa highlight
-    map.on('click', () => {
+    // Map Click: Inspect Pola Ruang PMTiles if active, otherwise deselect
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      const hasActivePola =
+        showPolaRuangRef.current &&
+        (showPolaRdtrYiaRef.current || showPolaRdtrPwjKtaRef.current || showPolaRtrwRef.current);
+
+      if (hasActivePola) {
+        soundEffects.playClick();
+        inspectPolaRuangAtLatLng(e.latlng).then((matched) => {
+          if (!isActive || !isMapAlive(map)) return;
+          if (!matched) {
+            clearSelectedDesaHighlight();
+            setSelectedItr(null);
+          }
+        });
+        return;
+      }
+
       clearSelectedDesaHighlight();
       setSelectedItr(null);
     });
@@ -1035,31 +1113,49 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     }
   }, [showAdministrasi, adminOpacity, showBatasDesa, showLabelDesa, isAdminLayersLoaded]);
 
-  // Pola Ruang 3 Sub-Layers Visibility & Opacity Effect
+  // Pola Ruang 3 Sub-Layers Visibility & Opacity Effect (PMTiles Vector Tiles)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!isMapAlive(map)) return;
-    const styleFn = (feature: any) => getPolaRuangFeatureStyle(feature, polaRuangOpacity);
+    const styleFn = (feature: PmtilesFeatureStub | any) => getPolaRuangFeatureStyle(feature, polaRuangOpacity);
 
-    const syncPolaSubLayer = (layer: L.GeoJSON | null, visible: boolean) => {
-      if (!layer) return;
-      if (!visible) {
-        if (map.hasLayer(layer)) {
-          map.removeLayer(layer);
+    const syncPmtilesSubLayer = (
+      controller: PmtilesVectorLayerController | null,
+      fallbackGeoJsonLayer: L.GeoJSON | null,
+      visible: boolean
+    ) => {
+      if (controller) {
+        if (!visible) {
+          if (map.hasLayer(controller.layer)) {
+            map.removeLayer(controller.layer);
+          }
+        } else {
+          controller.setStyle(styleFn);
+          if (!map.hasLayer(controller.layer)) {
+            controller.layer.addTo(map);
+          }
         }
-      } else {
-        if (!map.hasLayer(layer)) {
-          layer.addTo(map);
+      }
+
+      if (fallbackGeoJsonLayer) {
+        if (!visible) {
+          if (map.hasLayer(fallbackGeoJsonLayer)) {
+            map.removeLayer(fallbackGeoJsonLayer);
+          }
+        } else {
+          if (!map.hasLayer(fallbackGeoJsonLayer)) {
+            fallbackGeoJsonLayer.addTo(map);
+          }
+          fallbackGeoJsonLayer.options.style = styleFn;
+          fallbackGeoJsonLayer.setStyle(styleFn);
+          fallbackGeoJsonLayer.bringToFront();
         }
-        layer.options.style = styleFn;
-        layer.setStyle(styleFn);
-        layer.bringToFront();
       }
     };
 
-    syncPolaSubLayer(polaRuangLayerRef.current, showPolaRuang && showPolaRtrw);
-    syncPolaSubLayer(rdtrPwjKtaLayerRef.current, showPolaRuang && showPolaRdtrPwjKta);
-    syncPolaSubLayer(rdtrYiaLayerRef.current, showPolaRuang && showPolaRdtrYia);
+    syncPmtilesSubLayer(polaRuangPmtilesRef.current, polaRuangLayerRef.current, showPolaRuang && showPolaRtrw);
+    syncPmtilesSubLayer(rdtrPwjKtaPmtilesRef.current, rdtrPwjKtaLayerRef.current, showPolaRuang && showPolaRdtrPwjKta);
+    syncPmtilesSubLayer(rdtrYiaPmtilesRef.current, rdtrYiaLayerRef.current, showPolaRuang && showPolaRdtrYia);
 
     if (strukturRuangLayerRef.current && map.hasLayer(strukturRuangLayerRef.current)) {
       strukturRuangLayerRef.current.bringToFront();
@@ -1416,109 +1512,167 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     }).bindTooltip(`<strong>${rawName || 'Simpul Struktur Ruang'}</strong>`, { sticky: true });
   };
 
+  const openItrPanelFromFeature = (
+    feature: any,
+    latlng: L.LatLng,
+    sourceLayerLabel: string
+  ) => {
+    const p = feature?.properties || {};
+    const aturan = getAturanZonasi(feature);
+    const isRdtr = sourceLayerLabel.toLowerCase().includes('rdtr');
+    const isLindung = aturan.category === 'Kawasan Lindung';
+    const isKonservasi =
+      aturan.kodeZona === 'HL' ||
+      aturan.kodeZona === 'SP' ||
+      aturan.kodeZona === 'EM' ||
+      aturan.kodeZona === 'SPS' ||
+      aturan.kodeZona === 'CB';
+    const statusVal: 'SESUAI' | 'BERSYARAT' | 'TIDAK_DIIZINKAN' =
+      isKonservasi || isLindung ? 'BERSYARAT' : 'SESUAI';
+    const statusLabelVal = isRdtr
+      ? isLindung
+        ? `Pemanfaatan Bersyarat Ketat (Berdasarkan ${sourceLayerLabel})`
+        : `Berdasarkan ${sourceLayerLabel}`
+      : isLindung
+      ? 'Pemanfaatan Bersyarat Ketat (Berdasarkan RTRW Kab. Purworejo)'
+      : 'Berdasarkan RTRW Kab. Purworejo';
+
+    const matchedDesa = findFeatureAtCoordinate(
+      desaGeoJsonLayerRef.current,
+      latlng.lat,
+      latlng.lng
+    );
+    const desaProps = matchedDesa?.properties || {};
+    const desaName = desaProps.WADMKD
+      ? String(desaProps.WADMKD)
+      : desaProps.WADMKK
+      ? String(desaProps.WADMKK)
+      : '';
+    const kecName = desaProps.WADMKC
+      ? String(desaProps.WADMKC)
+      : p.WADMKC || p.KECAMATAN || 'Kabupaten Purworejo';
+
+    if (kecName) {
+      setSelectedKecamatanName(kecName);
+    }
+
+    if (inspectionMarkerRef.current) {
+      inspectionMarkerRef.current.closePopup();
+      inspectionMarkerRef.current.unbindPopup();
+      inspectionMarkerRef.current.setIcon(createPinIcon(aturan.color || '#2563eb'));
+      inspectionMarkerRef.current.setLatLng(latlng);
+    } else if (mapInstanceRef.current) {
+      const marker = L.marker(latlng, { icon: createPinIcon(aturan.color || '#2563eb') }).addTo(mapInstanceRef.current);
+      inspectionMarkerRef.current = marker;
+    }
+
+    if (inspectionMarkerRef.current && (desaName || kecName)) {
+      const pinPopupHtml = `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 6px; color: #0f172a;">
+        ${desaName ? `<div style="font-size: 11.5px; font-weight: 800; color: #0f172a;">Desa ${desaName}</div>` : ''}
+        <div style="font-size: 10.5px; color: #475569; margin-top: 1px;">Kec. ${kecName}</div>
+      </div>`;
+      inspectionMarkerRef.current.bindPopup(pinPopupHtml, { closeButton: true, autoPan: false }).openPopup();
+    }
+
+    const resolvedIntensitas = resolveRdtrIntensitas(
+      sourceLayerLabel,
+      p.NAMOBJ,
+      aturan.namaKawasan,
+      aturan.intensitasBangunan?.kdbMax ?? (isLindung ? 0 : 60),
+      aturan.intensitasBangunan?.klbMax ?? (isLindung ? 0 : 2.0),
+      aturan.intensitasBangunan?.kdhMin ?? (isLindung ? 90 : 20),
+      rdtrPwjIntensitasRef.current,
+      rdtrBorderIntensitasRef.current
+    );
+
+    setSelectedItr({
+      lat: Number(latlng.lat.toFixed(5)),
+      lng: Number(latlng.lng.toFixed(5)),
+      desaName: desaName || undefined,
+      kecamatanName: kecName,
+      kodeWilayah: p.kode_zona || p.KODE_ZONA || aturan.kodeZona,
+      luasKm2: p.LUASHA ? Number((Number(p.LUASHA) / 100).toFixed(2)) : undefined,
+      zoneCode: aturan.kodeZona,
+      zoneName: aturan.namaKawasan,
+      category: aturan.category,
+      status: statusVal,
+      statusLabel: statusLabelVal,
+      kdbMax: resolvedIntensitas.kdbMax,
+      klbMax: resolvedIntensitas.klbMax,
+      kdhMin: resolvedIntensitas.kdhMin,
+      kdbDisplay: resolvedIntensitas.kdbDisplay,
+      klbDisplay: resolvedIntensitas.klbDisplay,
+      kdhDisplay: resolvedIntensitas.kdhDisplay,
+      intensitasNote: resolvedIntensitas.note,
+      description: `${aturan.namaKawasan} (${aturan.luasTotal} - ${aturan.rujukanLuas}). Ketentuan pemanfaatan: ${aturan.rujukanPemanfaatan}.`,
+      permitRecommendations: aturan.ketentuanPemanfaatan.diperbolehkan || [],
+      aturan: aturan,
+      polygonProps: p,
+      isOutsideBoneBolango: false,
+      sourceLayer: sourceLayerLabel
+    });
+    setActiveDrawer(null);
+  };
+
+  const inspectPolaRuangAtLatLng = async (latlng: L.LatLng): Promise<boolean> => {
+    const candidates: Array<{
+      active: boolean;
+      controller: PmtilesVectorLayerController | null;
+      geoLayer: L.GeoJSON | null;
+      label: string;
+    }> = [
+      {
+        active: showPolaRuangRef.current && showPolaRdtrYiaRef.current,
+        controller: rdtrYiaPmtilesRef.current,
+        geoLayer: rdtrYiaLayerRef.current,
+        label: 'RDTR Perbatasan Sekitar YIA',
+      },
+      {
+        active: showPolaRuangRef.current && showPolaRdtrPwjKtaRef.current,
+        controller: rdtrPwjKtaPmtilesRef.current,
+        geoLayer: rdtrPwjKtaLayerRef.current,
+        label: 'RDTR Perkotaan Purworejo-Kutoarjo',
+      },
+      {
+        active: showPolaRuangRef.current && showPolaRtrwRef.current,
+        controller: polaRuangPmtilesRef.current,
+        geoLayer: polaRuangLayerRef.current,
+        label: 'Rencana Tata Ruang Wilayah Kab. Purworejo',
+      },
+    ];
+
+    for (const item of candidates) {
+      if (!item.active) continue;
+      let matched: any = null;
+      if (item.controller) {
+        matched = await item.controller.queryAtLatLng(latlng.lat, latlng.lng);
+      }
+      if (!matched && item.geoLayer) {
+        matched = findFeatureAtCoordinate(item.geoLayer, latlng.lat, latlng.lng);
+      }
+      if (matched) {
+        clearSelectedDesaHighlight();
+        openItrPanelFromFeature(matched, latlng, item.label);
+        return true;
+      }
+    }
+
+    return false;
+  };
+
   const createPolaRuangGeoJsonLayer = (
     data: any,
     sourceLayerLabel: string = 'Rencana Tata Ruang Wilayah Kab. Purworejo'
   ) => {
-    const isRdtr = sourceLayerLabel.toLowerCase().includes('rdtr');
     const layer = L.geoJSON(data, {
       style: (feature) => getPolaRuangFeatureStyle(feature, polaRuangOpacity),
       onEachFeature: (feature, l) => {
-        const p = feature?.properties || {};
-
         l.on({
           click: (e) => {
             L.DomEvent.stopPropagation(e);
             soundEffects.playClick();
-            const aturan = getAturanZonasi(feature);
-            const isLindung = aturan.category === 'Kawasan Lindung';
-            const isKonservasi =
-              aturan.kodeZona === 'HL' ||
-              aturan.kodeZona === 'SP' ||
-              aturan.kodeZona === 'EM' ||
-              aturan.kodeZona === 'SPS' ||
-              aturan.kodeZona === 'CB';
-            const statusVal: 'SESUAI' | 'BERSYARAT' | 'TIDAK_DIIZINKAN' =
-              isKonservasi || isLindung ? 'BERSYARAT' : 'SESUAI';
-            const statusLabelVal = isRdtr
-              ? isLindung
-                ? `Pemanfaatan Bersyarat Ketat (Berdasarkan ${sourceLayerLabel})`
-                : `Berdasarkan ${sourceLayerLabel}`
-              : isLindung
-              ? 'Pemanfaatan Bersyarat Ketat (Berdasarkan RTRW Kab. Purworejo)'
-              : 'Berdasarkan RTRW Kab. Purworejo';
-
-            const matchedDesa = findFeatureAtCoordinate(
-              desaGeoJsonLayerRef.current,
-              e.latlng.lat,
-              e.latlng.lng
-            );
-            const desaProps = matchedDesa?.properties || {};
-            const desaName = desaProps.WADMKD
-              ? String(desaProps.WADMKD)
-              : desaProps.WADMKK
-              ? String(desaProps.WADMKK)
-              : '';
-            const kecName = desaProps.WADMKC
-              ? String(desaProps.WADMKC)
-              : p.WADMKC || p.KECAMATAN || 'Kabupaten Purworejo';
-
-            if (inspectionMarkerRef.current) {
-              inspectionMarkerRef.current.closePopup();
-              inspectionMarkerRef.current.unbindPopup();
-              inspectionMarkerRef.current.setIcon(createPinIcon(aturan.color || '#2563eb'));
-              inspectionMarkerRef.current.setLatLng(e.latlng);
-            } else if (mapInstanceRef.current) {
-              const marker = L.marker(e.latlng, { icon: createPinIcon(aturan.color || '#2563eb') }).addTo(mapInstanceRef.current);
-              inspectionMarkerRef.current = marker;
-            }
-
-            if (inspectionMarkerRef.current && (desaName || kecName)) {
-              const pinPopupHtml = `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 6px; color: #0f172a;">
-                ${desaName ? `<div style="font-size: 11.5px; font-weight: 800; color: #0f172a;">Desa ${desaName}</div>` : ''}
-                <div style="font-size: 10.5px; color: #475569; margin-top: 1px;">Kec. ${kecName}</div>
-              </div>`;
-              inspectionMarkerRef.current.bindPopup(pinPopupHtml, { closeButton: true, autoPan: false }).openPopup();
-            }
-
-            const resolvedIntensitas = resolveRdtrIntensitas(
-              sourceLayerLabel,
-              p.NAMOBJ,
-              aturan.namaKawasan,
-              aturan.intensitasBangunan?.kdbMax ?? (isLindung ? 0 : 60),
-              aturan.intensitasBangunan?.klbMax ?? (isLindung ? 0 : 2.0),
-              aturan.intensitasBangunan?.kdhMin ?? (isLindung ? 90 : 20),
-              rdtrPwjIntensitasRef.current,
-              rdtrBorderIntensitasRef.current
-            );
-
-            setSelectedItr({
-              lat: Number(e.latlng.lat.toFixed(5)),
-              lng: Number(e.latlng.lng.toFixed(5)),
-              desaName: desaName || undefined,
-              kecamatanName: kecName,
-              kodeWilayah: p.kode_zona || p.KODE_ZONA || aturan.kodeZona,
-              luasKm2: p.LUASHA ? Number((Number(p.LUASHA) / 100).toFixed(2)) : undefined,
-              zoneCode: aturan.kodeZona,
-              zoneName: aturan.namaKawasan,
-              category: aturan.category,
-              status: statusVal,
-              statusLabel: statusLabelVal,
-              kdbMax: resolvedIntensitas.kdbMax,
-              klbMax: resolvedIntensitas.klbMax,
-              kdhMin: resolvedIntensitas.kdhMin,
-              kdbDisplay: resolvedIntensitas.kdbDisplay,
-              klbDisplay: resolvedIntensitas.klbDisplay,
-              kdhDisplay: resolvedIntensitas.kdhDisplay,
-              intensitasNote: resolvedIntensitas.note,
-              description: `${aturan.namaKawasan} (${aturan.luasTotal} - ${aturan.rujukanLuas}). Ketentuan pemanfaatan: ${aturan.rujukanPemanfaatan}.`,
-              permitRecommendations: aturan.ketentuanPemanfaatan.diperbolehkan || [],
-              aturan: aturan,
-              polygonProps: p,
-              isOutsideBoneBolango: false,
-              sourceLayer: sourceLayerLabel
-            });
-            setActiveDrawer(null);
+            clearSelectedDesaHighlight();
+            openItrPanelFromFeature(feature, e.latlng, sourceLayerLabel);
           }
         });
       }
@@ -1536,223 +1690,72 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     return { layer, nextCounts, totalFeatures: Array.isArray(data.features) ? data.features.length : 0 };
   };
 
-  // Check and auto-load Pola Ruang (RTRW & RDTR) and Struktur Ruang JSON from /public
+  // Inisialisasi arsip PMTiles Pola Ruang (RTRW & RDTR) dari /public via HTTP Range Request
   useEffect(() => {
     let isActive = true;
     const abortController = new AbortController();
 
-    const fetchOptionalGeoJson = async (url: string) => {
-      try {
-        const res = await fetch(url, { signal: abortController.signal });
-        if (!res.ok) return null;
-        const text = await res.text();
-        const data = JSON.parse(text);
-        return data && Array.isArray(data.features) && data.features.length > 0 ? data : null;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') throw err;
-        return null;
-      }
-    };
+    const styleFn = (feature: PmtilesFeatureStub) =>
+      getPolaRuangFeatureStyle(feature, polaRuangOpacity);
 
-    const POLA_RUANG_GITHUB_URLS = [
-      'https://raw.githubusercontent.com/nontonyutubyutub-lang/SinTaru2/main/public/pola_ruang.json',
-      'https://raw.githubusercontent.com/rdtrprojo123-glitch/SinTaru_Studio2/main/public/pola_ruang.json',
-    ];
+    const rtrwController = new PmtilesVectorLayerController(
+      '/Pola_Ruang_Purworejo_WGS84 (erase).pmtiles',
+      styleFn,
+      { pane: 'polaRtrwPane', zIndex: 410 }
+    );
+    polaRuangPmtilesRef.current = rtrwController;
 
-    const loadPolaRuangRtrw = async () => {
-      let data = await fetchOptionalGeoJson('/pola_ruang.json');
-      if (!isActive) return;
-      if (!data) {
-        for (const fallbackUrl of POLA_RUANG_GITHUB_URLS) {
-          data = await fetchOptionalGeoJson(fallbackUrl);
-          if (!isActive) return;
-          if (data) break;
-        }
-      }
-      if (!data || !isActive) return;
-
-      const validFeatures = (data.features || []).filter(
-        (f: any) => f && f.geometry && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length > 0
-      );
-      if (validFeatures.length === 0) return;
-
-      const cleanData = { ...data, features: validFeatures };
-      if (polaRuangLayerRef.current && mapInstanceRef.current?.hasLayer(polaRuangLayerRef.current)) {
-        mapInstanceRef.current.removeLayer(polaRuangLayerRef.current);
-      }
-      const { layer, nextCounts, totalFeatures } = createPolaRuangGeoJsonLayer(
-        cleanData,
-        'Rencana Tata Ruang Wilayah Kab. Purworejo'
-      );
-      if (!isActive) return;
-      polaRuangLayerRef.current = layer;
-      setPolaRuangCounts(nextCounts);
-      setPolaRuangTotalFeatures(totalFeatures);
-      setIsPolaRuangLoaded(true);
-      setPolaRuangFileName('pola_ruang.json');
-    };
-
-    loadPolaRuangRtrw().catch((err) => {
-      if (err?.name === 'AbortError') return;
-      console.warn('Pola Ruang RTRW belum termuat:', err);
-    });
-
-    fetchOptionalGeoJson('/RDTR_PWJ-KTA.json')
-      .then((data) => {
-        if (!data || !isActive) return;
-        const validFeatures = (data.features || []).filter(
-          (f: any) => f && f.geometry && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length > 0
-        );
-        if (validFeatures.length === 0) return;
-
-        const cleanData = { ...data, features: validFeatures };
-        if (rdtrPwjKtaLayerRef.current && mapInstanceRef.current?.hasLayer(rdtrPwjKtaLayerRef.current)) {
-          mapInstanceRef.current.removeLayer(rdtrPwjKtaLayerRef.current);
-        }
-        const { layer, totalFeatures } = createPolaRuangGeoJsonLayer(
-          cleanData,
-          'RDTR Perkotaan Purworejo-Kutoarjo'
-        );
+    rtrwController
+      .init()
+      .then((info) => {
         if (!isActive) return;
-        rdtrPwjKtaLayerRef.current = layer;
-        setRdtrPwjKtaTotalFeatures(totalFeatures);
+        setPolaRuangTotalFeatures(info.totalFeatures || 859);
+        setIsPolaRuangLoaded(true);
+        setPolaRuangFileName('Pola_Ruang_Purworejo_WGS84 (erase).pmtiles');
+      })
+      .catch((err) => {
+        if (!isActive) return;
+        console.warn('PMTiles Pola Ruang RTRW belum termuat:', err);
+      });
+
+    const rdtrPwjController = new PmtilesVectorLayerController(
+      '/RDTR_PWJ-KTA.pmtiles',
+      styleFn,
+      { pane: 'polaRdtrPwjPane', zIndex: 412 }
+    );
+    rdtrPwjKtaPmtilesRef.current = rdtrPwjController;
+
+    rdtrPwjController
+      .init()
+      .then((info) => {
+        if (!isActive) return;
+        setRdtrPwjKtaTotalFeatures(info.totalFeatures || 931);
         setIsRdtrPwjKtaLoaded(true);
-        setRdtrPwjKtaFileName('RDTR_PWJ-KTA.json');
+        setRdtrPwjKtaFileName('RDTR_PWJ-KTA.pmtiles');
       })
       .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        console.warn('RDTR Perkotaan Purworejo-Kutoarjo belum termuat:', err);
+        if (!isActive) return;
+        console.warn('PMTiles RDTR Purworejo-Kutoarjo belum termuat:', err);
       });
 
-    fetchOptionalGeoJson('/RDTR_Border.json')
-      .then((data) => {
-        if (!data || !isActive) return;
-        const validFeatures = (data.features || []).filter(
-          (f: any) => f && f.geometry && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length > 0
-        );
-        if (validFeatures.length === 0) return;
+    const rdtrYiaController = new PmtilesVectorLayerController(
+      '/RDTR_Border.pmtiles',
+      styleFn,
+      { pane: 'polaRdtrYiaPane', zIndex: 414 }
+    );
+    rdtrYiaPmtilesRef.current = rdtrYiaController;
 
-        const cleanData = { ...data, features: validFeatures };
-        if (rdtrYiaLayerRef.current && mapInstanceRef.current?.hasLayer(rdtrYiaLayerRef.current)) {
-          mapInstanceRef.current.removeLayer(rdtrYiaLayerRef.current);
-        }
-        const { layer, totalFeatures } = createPolaRuangGeoJsonLayer(
-          cleanData,
-          'RDTR Perbatasan Sekitar YIA'
-        );
+    rdtrYiaController
+      .init()
+      .then((info) => {
         if (!isActive) return;
-        rdtrYiaLayerRef.current = layer;
-        setRdtrYiaTotalFeatures(totalFeatures);
+        setRdtrYiaTotalFeatures(info.totalFeatures || 1350);
         setIsRdtrYiaLoaded(true);
-        setRdtrYiaFileName('RDTR_Border.json');
+        setRdtrYiaFileName('RDTR_Border.pmtiles');
       })
       .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        console.warn('RDTR Perbatasan Sekitar YIA belum termuat:', err);
-      });
-
-    fetchOptionalGeoJson('/struktur_ruang.json')
-      .then((data) => {
-        if (!data || !isActive) return;
-        const validFeatures = (data.features || []).filter(
-          (f: any) => f && f.geometry && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length > 0
-        );
-        if (validFeatures.length === 0) return;
-
-        const cleanData = { ...data, features: validFeatures };
-        if (strukturRuangLayerRef.current && mapInstanceRef.current?.hasLayer(strukturRuangLayerRef.current)) {
-          mapInstanceRef.current.removeLayer(strukturRuangLayerRef.current);
-        }
-
-        const layer = L.geoJSON(cleanData, {
-          style: (feature) => getStrukturRuangFeatureStyle(feature),
-          pointToLayer: (feature, latlng) => getStrukturRuangPointMarker(feature, latlng),
-          onEachFeature: (feature, l) => {
-            const p = feature?.properties || {};
-            const name = p.NAMOBJ || p.NAMA_ || p.REMARK || 'Sistem Jaringan Transportasi';
-            const cat = p._srCategory
-              ? String(p._srCategory).replace(/_/g, ' ')
-              : 'Sistem Jaringan Transportasi';
-            l.bindTooltip(
-              `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; min-width: 175px; color: #0f172a; padding: 2px;">
-                <strong style="color: #0f172a; font-size: 12px; font-weight: 800; display: block; margin-bottom: 3px;">${name}</strong>
-                <div style="font-size: 10px; color: #475569; padding-top: 3px; border-top: 1px solid #f1f5f9; display: flex; align-items: center; gap: 4px;">
-                  <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background-color: #6366f1;"></span>
-                  <span style="font-weight: 600; text-transform: capitalize;">${cat}</span>
-                </div>
-              </div>`,
-              { sticky: true }
-            );
-          }
-        });
         if (!isActive) return;
-        strukturRuangLayerRef.current = layer;
-        setStrukturRuangTotalFeatures(validFeatures.length);
-        setIsStrukturRuangLoaded(true);
-        setStrukturRuangFileName('struktur_ruang.json');
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        console.warn('Struktur Ruang belum termuat:', err);
-      });
-
-    fetchOptionalGeoJson('/STRUKTUR_PERKOTAAN.json')
-      .then((data) => {
-        if (!data || !isActive) return;
-        const validFeatures = (data.features || [])
-          .filter(
-            (f: any) =>
-              f &&
-              f.geometry &&
-              Array.isArray(f.geometry.coordinates) &&
-              f.geometry.coordinates.length >= 2
-          )
-          .map((f: any) => {
-            if (f.geometry.type === 'Point') {
-              return {
-                ...f,
-                geometry: {
-                  ...f.geometry,
-                  coordinates: [Number(f.geometry.coordinates[0]), Number(f.geometry.coordinates[1])]
-                }
-              };
-            }
-            return f;
-          });
-        if (validFeatures.length === 0) return;
-
-        const cleanData = { ...data, features: validFeatures };
-        if (strukturPerkotaanLayerRef.current && mapInstanceRef.current?.hasLayer(strukturPerkotaanLayerRef.current)) {
-          mapInstanceRef.current.removeLayer(strukturPerkotaanLayerRef.current);
-        }
-
-        const layer = L.geoJSON(cleanData, {
-          style: (feature) => getStrukturRuangFeatureStyle(feature),
-          pointToLayer: (feature, latlng) => getStrukturRuangPointMarker(feature, latlng),
-          onEachFeature: (feature, l) => {
-            if (l.getTooltip()) return;
-            const p = feature?.properties || {};
-            const name = p.NAMOBJ || p.NAMA_ || p.REMARK || 'Struktur Internal Perkotaan';
-            l.bindTooltip(
-              `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; min-width: 175px; color: #0f172a; padding: 2px;">
-                <strong style="color: #0f172a; font-size: 12px; font-weight: 800; display: block; margin-bottom: 3px;">${name}</strong>
-                <div style="font-size: 10px; color: #475569; padding-top: 3px; border-top: 1px solid #f1f5f9;">
-                  Struktur Internal Perkotaan
-                </div>
-              </div>`,
-              { sticky: true }
-            );
-          }
-        });
-        if (!isActive) return;
-        strukturPerkotaanLayerRef.current = layer;
-        setStrukturPerkotaanTotalFeatures(validFeatures.length);
-        setIsStrukturPerkotaanLoaded(true);
-        setStrukturPerkotaanFileName('STRUKTUR_PERKOTAAN.json');
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        console.warn('Struktur Internal Perkotaan belum termuat:', err);
+        console.warn('PMTiles RDTR Perbatasan Sekitar YIA belum termuat:', err);
       });
 
     fetch('/assets/aistudio/Ketentuan_Pemanfaatan_RTRW_0c266888.csv', { signal: abortController.signal })
@@ -1800,6 +1803,12 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     return () => {
       isActive = false;
       abortController.abort();
+      rtrwController.destroy();
+      rdtrPwjController.destroy();
+      rdtrYiaController.destroy();
+      polaRuangPmtilesRef.current = null;
+      rdtrPwjKtaPmtilesRef.current = null;
+      rdtrYiaPmtilesRef.current = null;
       polaRuangLayerRef.current = null;
       rdtrPwjKtaLayerRef.current = null;
       rdtrYiaLayerRef.current = null;
@@ -1807,6 +1816,164 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       strukturPerkotaanLayerRef.current = null;
     };
   }, []);
+
+  // Lazy-compute ringkasan jumlah zona per kode untuk Legenda Pola Ruang (sekali saat dibutuhkan)
+  useEffect(() => {
+    const shouldCompute =
+      (showPolaRuang && showPolaRtrw) ||
+      (activeDrawer === 'legenda' && activeLegendSubtab === 'pola_ruang');
+    if (!shouldCompute || !isPolaRuangLoaded || polaRuangCountsLoadedRef.current) return;
+    const controller = polaRuangPmtilesRef.current;
+    if (!controller) return;
+
+    polaRuangCountsLoadedRef.current = true;
+    controller
+      .computeCategoryCounts(classifyPolaRuangFeature)
+      .then((counts) => {
+        if (Object.keys(counts).length > 0) {
+          setPolaRuangCounts(counts);
+        }
+      })
+      .catch(() => {
+        polaRuangCountsLoadedRef.current = false;
+      });
+  }, [showPolaRuang, showPolaRtrw, activeDrawer, activeLegendSubtab, isPolaRuangLoaded]);
+
+  // Lazy-load Struktur Ruang Jaringan Transportasi hanya saat sub-layer diaktifkan
+  useEffect(() => {
+    if (!showStrukturRuang || !showStrukturTransportasi) return;
+    if (isStrukturRuangLoaded || isStrukturRuangLoading || strukturRuangLayerRef.current) return;
+
+    let isActive = true;
+    const abortController = new AbortController();
+    setIsStrukturRuangLoading(true);
+
+    fetch('/struktur_ruang.json', { signal: abortController.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || !isActive) return;
+        const validFeatures = (data.features || []).filter(
+          (f: any) => f && f.geometry && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length > 0
+        );
+        if (validFeatures.length === 0) return;
+
+        const cleanData = { ...data, features: validFeatures };
+        const layer = L.geoJSON(cleanData, {
+          pane: 'strukturRuangPane',
+          style: (feature) => getStrukturRuangFeatureStyle(feature),
+          pointToLayer: (feature, latlng) => getStrukturRuangPointMarker(feature, latlng),
+          onEachFeature: (feature, l) => {
+            const p = feature?.properties || {};
+            const name = p.NAMOBJ || p.NAMA_ || p.REMARK || 'Sistem Jaringan Transportasi';
+            const cat = p._srCategory
+              ? String(p._srCategory).replace(/_/g, ' ')
+              : 'Sistem Jaringan Transportasi';
+            l.bindTooltip(
+              `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; min-width: 175px; color: #0f172a; padding: 2px;">
+                <strong style="color: #0f172a; font-size: 12px; font-weight: 800; display: block; margin-bottom: 3px;">${name}</strong>
+                <div style="font-size: 10px; color: #475569; padding-top: 3px; border-top: 1px solid #f1f5f9; display: flex; align-items: center; gap: 4px;">
+                  <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background-color: #6366f1;"></span>
+                  <span style="font-weight: 600; text-transform: capitalize;">${cat}</span>
+                </div>
+              </div>`,
+              { sticky: true }
+            );
+          }
+        });
+        if (!isActive) return;
+        strukturRuangLayerRef.current = layer;
+        setStrukturRuangTotalFeatures(validFeatures.length);
+        setIsStrukturRuangLoaded(true);
+        setStrukturRuangFileName('struktur_ruang.json');
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        console.warn('Struktur Ruang belum termuat:', err);
+      })
+      .finally(() => {
+        if (isActive) setIsStrukturRuangLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+      abortController.abort();
+    };
+  }, [showStrukturRuang, showStrukturTransportasi, isStrukturRuangLoaded, isStrukturRuangLoading]);
+
+  // Lazy-load Struktur Internal Perkotaan hanya saat sub-layer diaktifkan
+  useEffect(() => {
+    if (!showStrukturRuang || !showStrukturPerkotaan) return;
+    if (isStrukturPerkotaanLoaded || isStrukturPerkotaanLoading || strukturPerkotaanLayerRef.current) return;
+
+    let isActive = true;
+    const abortController = new AbortController();
+    setIsStrukturPerkotaanLoading(true);
+
+    fetch('/STRUKTUR_PERKOTAAN.json', { signal: abortController.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || !isActive) return;
+        const validFeatures = (data.features || [])
+          .filter(
+            (f: any) =>
+              f &&
+              f.geometry &&
+              Array.isArray(f.geometry.coordinates) &&
+              f.geometry.coordinates.length >= 2
+          )
+          .map((f: any) => {
+            if (f.geometry.type === 'Point') {
+              return {
+                ...f,
+                geometry: {
+                  ...f.geometry,
+                  coordinates: [Number(f.geometry.coordinates[0]), Number(f.geometry.coordinates[1])]
+                }
+              };
+            }
+            return f;
+          });
+        if (validFeatures.length === 0) return;
+
+        const cleanData = { ...data, features: validFeatures };
+        const layer = L.geoJSON(cleanData, {
+          pane: 'strukturRuangPane',
+          style: (feature) => getStrukturRuangFeatureStyle(feature),
+          pointToLayer: (feature, latlng) => getStrukturRuangPointMarker(feature, latlng),
+          onEachFeature: (feature, l) => {
+            if (l.getTooltip()) return;
+            const p = feature?.properties || {};
+            const name = p.NAMOBJ || p.NAMA_ || p.REMARK || 'Struktur Internal Perkotaan';
+            l.bindTooltip(
+              `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 11.5px; min-width: 175px; color: #0f172a; padding: 2px;">
+                <strong style="color: #0f172a; font-size: 12px; font-weight: 800; display: block; margin-bottom: 3px;">${name}</strong>
+                <div style="font-size: 10px; color: #475569; padding-top: 3px; border-top: 1px solid #f1f5f9;">
+                  Struktur Internal Perkotaan
+                </div>
+              </div>`,
+              { sticky: true }
+            );
+          }
+        });
+        if (!isActive) return;
+        strukturPerkotaanLayerRef.current = layer;
+        setStrukturPerkotaanTotalFeatures(validFeatures.length);
+        setIsStrukturPerkotaanLoaded(true);
+        setStrukturPerkotaanFileName('STRUKTUR_PERKOTAAN.json');
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        console.warn('Struktur Internal Perkotaan belum termuat:', err);
+      })
+      .finally(() => {
+        if (isActive) setIsStrukturPerkotaanLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+      abortController.abort();
+    };
+  }, [showStrukturRuang, showStrukturPerkotaan, isStrukturPerkotaanLoaded, isStrukturPerkotaanLoading]);
 
   // Direct File Upload for Pola Ruang Sub-Layers JSON
   const handleUploadPolaSubLayerFile = (
@@ -2151,7 +2318,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     return matched;
   };
 
-  const handleSearchCoordinate = (e: React.FormEvent) => {
+  const handleSearchCoordinate = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = parseCoordinateInput(coordQuery);
     if (!parsed) {
@@ -2170,18 +2337,46 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     map.flyTo(targetLatLng, Math.max(map.getZoom(), 16), { duration: 0.9 });
 
     const matchedDesa = findFeatureAtCoordinate(desaGeoJsonLayerRef.current, lat, lng);
-    const matchedRdtrYia =
-      showPolaRuang && showPolaRdtrYia
-        ? findFeatureAtCoordinate(rdtrYiaLayerRef.current, lat, lng)
-        : null;
-    const matchedRdtrPwjKta =
-      !matchedRdtrYia && showPolaRuang && showPolaRdtrPwjKta
-        ? findFeatureAtCoordinate(rdtrPwjKtaLayerRef.current, lat, lng)
-        : null;
+
+    const querySubLayer = async (
+      active: boolean,
+      controller: PmtilesVectorLayerController | null,
+      geoLayer: L.GeoJSON | null
+    ) => {
+      if (!active) return null;
+      if (controller) {
+        const hit = await controller.queryAtLatLng(lat, lng);
+        if (hit) return hit;
+      }
+      if (geoLayer) {
+        return findFeatureAtCoordinate(geoLayer, lat, lng);
+      }
+      return null;
+    };
+
+    const matchedRdtrYia = await querySubLayer(
+      showPolaRuang && showPolaRdtrYia,
+      rdtrYiaPmtilesRef.current,
+      rdtrYiaLayerRef.current
+    );
+    const matchedRdtrPwjKta = matchedRdtrYia
+      ? null
+      : await querySubLayer(
+          showPolaRuang && showPolaRdtrPwjKta,
+          rdtrPwjKtaPmtilesRef.current,
+          rdtrPwjKtaLayerRef.current
+        );
     const matchedRtrw =
-      !matchedRdtrYia && !matchedRdtrPwjKta && showPolaRuang && showPolaRtrw
-        ? findFeatureAtCoordinate(polaRuangLayerRef.current, lat, lng)
-        : null;
+      matchedRdtrYia || matchedRdtrPwjKta
+        ? null
+        : await querySubLayer(
+            showPolaRuang && showPolaRtrw,
+            polaRuangPmtilesRef.current,
+            polaRuangLayerRef.current
+          );
+
+    if (!isMapAlive(map)) return;
+
     const matchedPola = matchedRdtrYia || matchedRdtrPwjKta || matchedRtrw;
     const matchedPolaSource = matchedRdtrYia
       ? 'RDTR Perbatasan Sekitar YIA'
@@ -2203,90 +2398,38 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       setSelectedKecamatanName(kecName);
     }
 
-    let pinColor = '#2563eb';
-    let popupContent = `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 6px; color: #0f172a; min-width: 170px;">
+    if (matchedPola) {
+      const p = matchedPola.properties || {};
+      const aturan = getAturanZonasi(matchedPola);
+      const pinColor = aturan.color || '#2563eb';
+      const popupContent = `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 6px; color: #0f172a; min-width: 185px;">
+        <div style="font-size: 11px; font-weight: 800; color: #0f172a;">[${aturan.kodeZona}] ${aturan.namaKawasan}</div>
+        <div style="font-size: 10.5px; font-family: monospace; color: #2563eb; margin-top: 2px;">${lat.toFixed(5)}, ${lng.toFixed(5)}</div>
+        ${desaName || kecName ? `<div style="font-size: 10.5px; color: #334155; margin-top: 4px; padding-top: 4px; border-top: 1px solid #e2e8f0;">${desaName ? `<strong>Desa ${desaName}</strong>` : ''}${desaName && kecName ? ' &bull; ' : ''}${kecName ? `Kec. ${kecName}` : ''}</div>` : ''}
+      </div>`;
+
+      openItrPanelFromFeature(matchedPola, targetLatLng, matchedPolaSource);
+      if (inspectionMarkerRef.current) {
+        inspectionMarkerRef.current.setIcon(createPinIcon(pinColor));
+        inspectionMarkerRef.current.bindPopup(popupContent, { closeButton: true, autoPan: false }).openPopup();
+      }
+      return;
+    }
+
+    setSelectedItr(null);
+    const popupContent = `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 6px; color: #0f172a; min-width: 170px;">
       <div style="font-size: 11px; font-weight: 800; color: #0f172a;">Titik Koordinat</div>
       <div style="font-size: 10.5px; font-family: monospace; color: #2563eb; margin-top: 2px;">${lat.toFixed(5)}, ${lng.toFixed(5)}</div>
       <div style="font-size: 9.5px; color: #64748b;">${toDMS(lat, true)} ${toDMS(lng, false)}</div>
       ${desaName || kecName ? `<div style="font-size: 10.5px; color: #334155; margin-top: 4px; padding-top: 4px; border-top: 1px solid #e2e8f0;">${desaName ? `<strong>Desa ${desaName}</strong>` : ''}${desaName && kecName ? '<br/>' : ''}${kecName ? `Kec. ${kecName}` : ''}</div>` : ''}
     </div>`;
 
-    if (matchedPola) {
-      const p = matchedPola.properties || {};
-      const aturan = getAturanZonasi(matchedPola);
-      const isRdtr = matchedPolaSource.toLowerCase().includes('rdtr');
-      const isLindung = aturan.category === 'Kawasan Lindung';
-      const isKonservasi =
-        aturan.kodeZona === 'HL' ||
-        aturan.kodeZona === 'SP' ||
-        aturan.kodeZona === 'EM' ||
-        aturan.kodeZona === 'SPS' ||
-        aturan.kodeZona === 'CB';
-      const statusVal: 'SESUAI' | 'BERSYARAT' | 'TIDAK_DIIZINKAN' =
-        isKonservasi || isLindung ? 'BERSYARAT' : 'SESUAI';
-      const statusLabelVal = isRdtr
-        ? isLindung
-          ? `Pemanfaatan Bersyarat Ketat (Berdasarkan ${matchedPolaSource})`
-          : `Berdasarkan ${matchedPolaSource}`
-        : isLindung
-        ? 'Pemanfaatan Bersyarat Ketat (Berdasarkan RTRW Kab. Purworejo)'
-        : 'Berdasarkan RTRW Kab. Purworejo';
-
-      pinColor = aturan.color || '#2563eb';
-      popupContent = `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 6px; color: #0f172a; min-width: 185px;">
-        <div style="font-size: 11px; font-weight: 800; color: #0f172a;">[${aturan.kodeZona}] ${aturan.namaKawasan}</div>
-        <div style="font-size: 10.5px; font-family: monospace; color: #2563eb; margin-top: 2px;">${lat.toFixed(5)}, ${lng.toFixed(5)}</div>
-        ${desaName || kecName ? `<div style="font-size: 10.5px; color: #334155; margin-top: 4px; padding-top: 4px; border-top: 1px solid #e2e8f0;">${desaName ? `<strong>Desa ${desaName}</strong>` : ''}${desaName && kecName ? ' &bull; ' : ''}${kecName ? `Kec. ${kecName}` : ''}</div>` : ''}
-      </div>`;
-
-      const resolvedIntensitas = resolveRdtrIntensitas(
-        matchedPolaSource,
-        p.NAMOBJ,
-        aturan.namaKawasan,
-        aturan.intensitasBangunan?.kdbMax ?? (isLindung ? 0 : 60),
-        aturan.intensitasBangunan?.klbMax ?? (isLindung ? 0 : 2.0),
-        aturan.intensitasBangunan?.kdhMin ?? (isLindung ? 90 : 20),
-        rdtrPwjIntensitasRef.current,
-        rdtrBorderIntensitasRef.current
-      );
-
-      setSelectedItr({
-        lat: Number(lat.toFixed(5)),
-        lng: Number(lng.toFixed(5)),
-        desaName: desaName || undefined,
-        kecamatanName: kecName || 'Kabupaten Purworejo',
-        kodeWilayah: p.kode_zona || p.KODE_ZONA || aturan.kodeZona,
-        luasKm2: p.LUASHA ? Number((Number(p.LUASHA) / 100).toFixed(2)) : undefined,
-        zoneCode: aturan.kodeZona,
-        zoneName: aturan.namaKawasan,
-        category: aturan.category,
-        status: statusVal,
-        statusLabel: statusLabelVal,
-        kdbMax: resolvedIntensitas.kdbMax,
-        klbMax: resolvedIntensitas.klbMax,
-        kdhMin: resolvedIntensitas.kdhMin,
-        kdbDisplay: resolvedIntensitas.kdbDisplay,
-        klbDisplay: resolvedIntensitas.klbDisplay,
-        kdhDisplay: resolvedIntensitas.kdhDisplay,
-        intensitasNote: resolvedIntensitas.note,
-        description: `${aturan.namaKawasan} (${aturan.luasTotal} - ${aturan.rujukanLuas}). Ketentuan pemanfaatan: ${aturan.rujukanPemanfaatan}.`,
-        permitRecommendations: aturan.ketentuanPemanfaatan.diperbolehkan || [],
-        aturan: aturan,
-        polygonProps: p,
-        isOutsideBoneBolango: false,
-        sourceLayer: matchedPolaSource
-      });
-      setActiveDrawer(null);
-    } else {
-      setSelectedItr(null);
-    }
-
     if (inspectionMarkerRef.current) {
       map.removeLayer(inspectionMarkerRef.current);
       inspectionMarkerRef.current = null;
     }
 
-    const marker = L.marker(targetLatLng, { icon: createPinIcon(pinColor) })
+    const marker = L.marker(targetLatLng, { icon: createPinIcon('#2563eb') })
       .addTo(map)
       .bindPopup(popupContent, { closeButton: true, autoPan: false })
       .openPopup();
@@ -3276,7 +3419,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
                         </div>
                         <div className="pl-5 flex items-center justify-between gap-2">
                           <span className="text-[9.5px] text-slate-500 font-mono truncate">
-                            {rdtrYiaFileName || 'RDTR_Border.json'}
+                            {rdtrYiaFileName || 'RDTR_Border.pmtiles'}
                           </span>
                         </div>
                       </div>
@@ -3343,9 +3486,15 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
                               ? showStrukturRuang && showStrukturTransportasi
                                 ? 'bg-indigo-100 text-indigo-700'
                                 : 'bg-slate-100 text-slate-500'
-                              : 'bg-amber-100 text-amber-700'
+                              : isStrukturRuangLoading
+                              ? 'bg-amber-100 text-amber-700'
+                              : 'bg-slate-100 text-slate-500'
                           }`}>
-                            {isStrukturRuangLoaded ? `${strukturRuangTotalFeatures} segmen` : 'Memuat'}
+                            {isStrukturRuangLoaded
+                              ? `${strukturRuangTotalFeatures} segmen`
+                              : isStrukturRuangLoading
+                              ? 'Memuat...'
+                              : 'Siap dimuat'}
                           </span>
                         </div>
                         <div className="pl-5 flex items-center justify-between gap-2">
@@ -3382,9 +3531,15 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
                               ? showStrukturRuang && showStrukturPerkotaan
                                 ? 'bg-indigo-100 text-indigo-700'
                                 : 'bg-slate-100 text-slate-500'
-                              : 'bg-amber-100 text-amber-700'
+                              : isStrukturPerkotaanLoading
+                              ? 'bg-amber-100 text-amber-700'
+                              : 'bg-slate-100 text-slate-500'
                           }`}>
-                            {isStrukturPerkotaanLoaded ? `${strukturPerkotaanTotalFeatures} titik` : 'Memuat'}
+                            {isStrukturPerkotaanLoaded
+                              ? `${strukturPerkotaanTotalFeatures} titik`
+                              : isStrukturPerkotaanLoading
+                              ? 'Memuat...'
+                              : 'Siap dimuat'}
                           </span>
                         </div>
                         <div className="pl-5 flex items-center justify-between gap-2">
