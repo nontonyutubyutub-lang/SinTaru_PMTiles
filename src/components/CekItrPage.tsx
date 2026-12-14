@@ -33,6 +33,11 @@ import {
   parseRdtrIntensitasCsv,
   resolveRdtrIntensitas
 } from '../utils/rdtrIntensitas';
+import {
+  getUploadedGeoJsonStyle,
+  getUploadedGeoJsonCircleMarkerOptions,
+  validateUploadedGeoJson
+} from '../utils/uploadedGeoJsonStyle';
 export {
   aturanZonasi,
   getAturanZonasi,
@@ -883,6 +888,11 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     const desaLabelPane = map.createPane('desaLabelPane');
     desaLabelPane.style.zIndex = '460';
     desaLabelPane.style.pointerEvents = 'none';
+
+    // Dedicated Pane for User-Uploaded GeoJSON Polygons (above Pola/Struktur Ruang, click-through)
+    const uploadedGeoJsonPane = map.createPane('uploadedGeoJsonPane');
+    uploadedGeoJsonPane.style.zIndex = '465';
+    uploadedGeoJsonPane.style.pointerEvents = 'none';
 
     // Dedicated Pane for Struktur Internal Perkotaan (PKL/PPK/PPL interactive triangle markers)
     const strukturPerkotaanPane = map.createPane('strukturPerkotaanPane');
@@ -2423,16 +2433,20 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
 
   // Upload Spasial Handler (GeoJSON file picker)
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file || !mapInstanceRef.current) return;
-    soundEffects.playSuccess();
-    setUploadedFileName(file.name);
 
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
         const text = event.target?.result as string;
         const parsed = JSON.parse(text);
+
+        if (!validateUploadedGeoJson(parsed)) {
+          setUploadError('File JSON/GeoJSON tidak valid atau kosong. Pastikan file berisi geometri GeoJSON yang benar.');
+          return;
+        }
 
         if (!isMapAlive(mapInstanceRef.current)) return;
         const currentMap = mapInstanceRef.current;
@@ -2442,20 +2456,26 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         }
 
         const newLayer = L.geoJSON(parsed, {
-          style: {
-            color: '#dc2626',
-            weight: 2,
-            fillColor: '#ef4444',
-            fillOpacity: 0.5
-          }
+          pane: 'uploadedGeoJsonPane',
+          interactive: false,
+          style: () => getUploadedGeoJsonStyle(),
+          pointToLayer: (_feature, latlng) =>
+            L.circleMarker(latlng, getUploadedGeoJsonCircleMarkerOptions('uploadedGeoJsonPane')),
         }).addTo(currentMap);
 
         uploadedLayerRef.current = newLayer;
-        safeFitBounds(currentMap, newLayer.getBounds(), { padding: [40, 40] });
+        const layerBounds = newLayer.getBounds();
+        if (layerBounds.isValid()) {
+          safeFitBounds(currentMap, layerBounds, { padding: [40, 40] });
+        }
+        soundEffects.playSuccess();
+        setUploadedFileName(file.name);
         setUploadError(null);
         setIsUploadModalOpen(false);
       } catch (err) {
         setUploadError('File JSON/GeoJSON tidak valid. Pastikan file berformat GeoJSON yang benar.');
+      } finally {
+        inputEl.value = '';
       }
     };
     reader.readAsText(file);
